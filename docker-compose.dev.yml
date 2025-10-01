@@ -1,0 +1,75 @@
+# docker-compose.dev.yml - Configuración de DESARROLLO con volúmenes
+# ────────────────────────────────────────────────────────────────────────────────────
+# Para desarrollo: monta el código fuente como volúmenes para cambios en tiempo real
+# Uso: docker-compose -f docker-compose.dev.yml up -d
+# ────────────────────────────────────────────────────────────────────────────────────
+
+version: '3.8'
+name: 'royalgranel-dev'
+
+services:
+
+  # ─────────── BOT API (FastAPI + Uvicorn) - MODO DESARROLLO ───────────
+  telegram_fastapi_bot:
+    build:
+      context: ./RoyalGranel
+      dockerfile: docker/Dockerfile
+    container_name: RoyalGranel_Bot_Dev
+    restart: unless-stopped
+    environment:
+      # ── Base de datos (usando contenedor existente) ──────────────────────────────
+      DB_HOST: 172.19.0.2  # IP del contenedor PostgreSQL existente
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: password123
+      DB_NAME: MaterialB
+      
+      # ── Telegram ───────────────────────────────────────────────────────────────
+      TELEGRAM_BOT_TOKEN: 7399267820:AAFK8RE_2X36IZGG6jtIqDgL5_pAED5Bc1o
+      ALLOWED_CHAT_ID: -1002726928070
+      ADMIN_GROUP_ID: -1002726928070
+      
+      # ── Webhook (opcional) ─────────────────────────────────────────────────────
+      WEBHOOK_BASE: ${WEBHOOK_BASE:-}
+      
+      # ── NOWPayments ────────────────────────────────────────────────────────────
+      NOWPAYMENTS_API_KEY: ${NOWPAYMENTS_API_KEY:-}
+      NOWPAYMENTS_IPN_SECRET: ${NOWPAYMENTS_IPN_SECRET:-}
+      NOWPAYMENTS_CALLBACK_URL: ${NOWPAYMENTS_CALLBACK_URL:-}
+      
+      # ── Configuración ──────────────────────────────────────────────────────────
+      OUTPUT_DIR: /app/data
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RUNNING_IN_DOCKER: true
+      PYTHONUNBUFFERED: 1
+      
+    volumes:
+      # 🔥 VOLÚMENES DE DESARROLLO - Los cambios se reflejan inmediatamente
+      - ./RoyalGranel/src:/app/src                    # Código fuente
+      - ./RoyalGranel/gateways:/app/gateways          # Proxies y gateways
+      - ./RoyalGranel/scripts:/app/scripts            # Scripts
+      - ./RoyalGranel/main.py:/app/main.py            # Archivo principal
+      - ./RoyalGranel/requirements.txt:/app/requirements.txt  # Dependencias
+      - bot_data_dev:/app/data                        # Datos persistentes
+      
+    ports:
+      - "8001:8000"  # Puerto diferente para no conflictar con producción
+    networks:
+      - default
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+# ─────────── Volúmenes ───────────
+volumes:
+  bot_data_dev:
+    driver: local
+
+# ─────────── Red ───────────
+networks:
+  default:
+    external: false
+    driver: bridge

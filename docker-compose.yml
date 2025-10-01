@@ -1,0 +1,84 @@
+# docker-compose.yml - RoyalGranel con PostgreSQL existente
+# ────────────────────────────────────────────────────────────────────────────────────
+# Configuración para usar el contenedor PostgreSQL existente (pg-royalgranel)
+# ────────────────────────────────────────────────────────────────────────────────────
+
+version: '3.8'
+name: 'royalgranel'
+
+services:
+
+  # ─────────── BOT API (FastAPI + Uvicorn) ───────────
+  telegram_fastapi_bot:
+    build:
+      context: ./RoyalGranel
+      dockerfile: docker/Dockerfile
+    container_name: RoyalGranel_Bot
+    restart: unless-stopped
+    environment:
+      # ── Base de datos (usando contenedor existente) ──────────────────────────────
+      DB_HOST: 172.17.0.2  # IP del contenedor PostgreSQL existente
+      DB_PORT: 5432
+      DB_USER: postgres
+      DB_PASSWORD: password123
+      DB_NAME: MaterialB
+      
+      # ── Telegram ───────────────────────────────────────────────────────────────
+      TELEGRAM_BOT_TOKEN: 7399267820:AAFK8RE_2X36IZGG6jtIqDgL5_pAED5Bc1o
+      ALLOWED_CHAT_ID: -1002726928070
+      ADMIN_GROUP_ID: -1002726928070
+      
+      # ── Webhook (opcional) ─────────────────────────────────────────────────────
+      WEBHOOK_BASE: ${WEBHOOK_BASE:-}
+      
+      # ── NOWPayments ────────────────────────────────────────────────────────────
+      NOWPAYMENTS_API_KEY: ${NOWPAYMENTS_API_KEY:-}
+      NOWPAYMENTS_IPN_SECRET: ${NOWPAYMENTS_IPN_SECRET:-}
+      NOWPAYMENTS_CALLBACK_URL: ${NOWPAYMENTS_CALLBACK_URL:-}
+      
+      # ── Configuración ──────────────────────────────────────────────────────────
+      OUTPUT_DIR: /app/data
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RUNNING_IN_DOCKER: true
+      PYTHONUNBUFFERED: 1
+      
+    volumes:
+      - bot_data:/app/data
+    ports:
+      - "8000:8000"
+    networks:
+      - default  # Usar la red por defecto para conectar con PostgreSQL
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # ─────────── Cloudflare Tunnel (opcional) ───────────
+  cloudflared:
+    image: cloudflare/cloudflared:2024.4.0
+    container_name: RoyalGranel_Cloudflared
+    restart: unless-stopped
+    command: ["tunnel", "run"]
+    volumes:
+      - ./cloudflare/config.yml:/etc/cloudflared/config.yml:ro
+      - ./cloudflare/846f8570-5e6f-4868-bc91-7c5589594853.json:/etc/cloudflared/846f8570-5e6f-4868-bc91-7c5589594853.json:ro
+    depends_on:
+      telegram_fastapi_bot:
+        condition: service_started
+    networks:
+      - default
+    profiles:
+      - cloudflare  # Solo se ejecuta si se especifica el perfil
+
+# ─────────── Volúmenes ───────────
+volumes:
+  bot_data:
+    driver: local
+
+# ─────────── Red ───────────
+networks:
+  default:
+    external: false
+    driver: bridge
